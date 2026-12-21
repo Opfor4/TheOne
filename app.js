@@ -2,255 +2,291 @@
 (function () {
   'use strict';
 
-  const styles = document.createElement('style');
-  styles.textContent = `
-    :root { --st-bg:#0b1020; --st-panel:#11182b; --st-border:#26324d; --st-text:#edf2ff; --st-muted:#9aa8c7; --st-accent:#6de4b5; }
-    * { box-sizing: border-box; }
-    body { margin:0; background:var(--st-bg); color:var(--st-text); font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
-    #skill-tree-app { height:100vh; display:flex; flex-direction:column; overflow:hidden; }
-    .st-toolbar { height:68px; flex:0 0 68px; display:flex; align-items:center; gap:12px; padding:12px 18px; border-bottom:1px solid var(--st-border); background:rgba(11,16,32,.96); }
-    .st-title { font-weight:750; letter-spacing:.04em; margin-right:auto; }
-    #skill-search { width:min(420px,42vw); height:42px; border:1px solid var(--st-border); border-radius:10px; background:#151d32; color:var(--st-text); outline:none; padding:0 14px; }
-    #skill-search:focus { border-color:var(--st-accent); box-shadow:0 0 0 3px rgba(109,228,181,.12); }
-    #skill-tree-wrap { position:relative; flex:1; overflow:auto; background-image:radial-gradient(circle at 1px 1px,rgba(143,160,194,.11) 1px,transparent 0); background-size:22px 22px; }
-    #skill-tree-canvas { position:relative; min-width:100%; min-height:100%; }
-    .st-links { position:absolute; inset:0; pointer-events:none; overflow:visible; }
-    .st-link { fill:none; stroke:#52617e; stroke-width:1.6; }
-    .st-node { position:absolute; width:150px; height:44px; display:flex; align-items:center; gap:8px; padding:0 10px; border:1px solid var(--st-border); border-radius:10px; background:linear-gradient(180deg,#182239,#12192b); color:var(--st-text); cursor:pointer; user-select:none; box-shadow:0 8px 22px rgba(0,0,0,.18); transition:border-color .18s,transform .18s,background .18s; }
-    .st-node:hover { border-color:var(--st-accent); transform:translateY(-1px); }
-    .st-node.st-leaf { cursor:pointer; }
-    .st-node.st-leaf:after { content:'›'; margin-left:auto; color:var(--st-accent); font-size:20px; }
-    .st-chevron { width:18px; height:18px; flex:0 0 18px; display:grid; place-items:center; border-radius:50%; background:#26334e; color:#b9c6df; font-size:11px; transition:transform .18s; }
-    .st-node.st-open .st-chevron { transform:rotate(90deg); }
-    .st-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:650; }
-    #dossier-backdrop { position:fixed; inset:0; z-index:20; background:rgba(3,7,18,.42); opacity:0; pointer-events:none; transition:opacity .24s; }
-    #dossier-backdrop.st-visible { opacity:1; pointer-events:auto; }
-    #dossier { position:fixed; z-index:21; top:0; right:0; width:min(420px,92vw); height:100vh; padding:24px; overflow-y:auto; background:#11182b; border-left:1px solid var(--st-border); box-shadow:-20px 0 50px rgba(0,0,0,.38); transform:translateX(100%); transition:transform .28s cubic-bezier(.2,.75,.25,1); }
-    #dossier.st-visible { transform:translateX(0); }
-    .st-dossier-head { display:flex; align-items:flex-start; gap:12px; }
-    .st-dossier-title { flex:1; margin:0; font-size:24px; }
-    #dossier-close { width:36px; height:36px; border:1px solid var(--st-border); border-radius:8px; background:#19223a; color:var(--st-text); cursor:pointer; }
-    .st-dossier-section { margin-top:22px; }
-    .st-dossier-section h3 { margin:0 0 8px; color:var(--st-accent); font-size:12px; text-transform:uppercase; letter-spacing:.12em; }
-    .st-dossier-section p { margin:0; color:#bdc7dc; line-height:1.65; white-space:pre-wrap; }
-    .st-dossier-link { display:inline-block; margin-top:12px; color:var(--st-accent); text-decoration:none; border-bottom:1px solid rgba(109,228,181,.4); }
-    @media (max-width:600px) { .st-title { display:none; } #skill-search { width:100%; } }
-  `;
-  document.head.appendChild(styles);
-
   function onReady(fn) {
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn, { once:true });
-    else fn();
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', fn, { once: true });
+    } else {
+      fn();
+    }
   }
 
   onReady(function () {
     const source = window.SKILL_TREE;
-    if (!source) return;
-
-    const app = document.createElement('div');
-    app.id = 'skill-tree-app';
-    app.innerHTML = `
-      <header class="st-toolbar">
-        <div class="st-title">SKILL TREE</div>
-        <input id="skill-search" type="search" placeholder="Search skills…" autocomplete="off" aria-label="Search skill tree">
-      </header>
-      <main id="skill-tree-wrap"><div id="skill-tree-canvas"></div></main>
-      <div id="dossier-backdrop"></div>
-      <aside id="dossier" aria-hidden="true"></aside>`;
-    document.body.prepend(app);
-
-    const canvas = document.getElementById('skill-tree-canvas');
-    const search = document.getElementById('skill-search');
+    const tree = document.getElementById('tree');
+    const canvas = document.getElementById('canvas');
+    const search = document.getElementById('search');
     const dossier = document.getElementById('dossier');
-    const backdrop = document.getElementById('dossier-backdrop');
+    const dossierBody = document.getElementById('dossier-body');
+    const closeDossier = document.getElementById('close-dossier');
+    const emptyState = document.getElementById('empty-state');
+    const statusText = document.querySelector('.status span');
 
-    function textOf(v) {
-      if (v == null) return '';
-      if (typeof v === 'string' || typeof v === 'number') return String(v);
-      if (Array.isArray(v)) return v.join(', ');
-      if (typeof v === 'object') return v.title || v.name || v.label || v.url || v.description || '';
-      return '';
+    if (!source || !tree || !canvas || !search) return;
+
+    const metaKeys = new Set([
+      'title', 'name', 'label', 'description', 'desc', 'drill', 'resource',
+      'resources', 'link', 'url', 'href', 'children', 'nodes', 'items', 'subitems', 'subskills'
+    ]);
+
+    function normalizeNamedNode(name, raw) {
+      const children = Object.entries(raw)
+        .filter(([key, value]) => !metaKeys.has(key.toLowerCase()) && value && typeof value === 'object')
+        .map(([childName, childRaw]) => normalizeNamedNode(childName, childRaw));
+
+      return {
+        name,
+        description: raw.description || raw.desc || '',
+        drill: raw.drill || '',
+        resources: Array.isArray(raw.resources)
+          ? raw.resources.filter(resource => resource && resource.url).map(resource => ({
+              name: resource.name || 'Open resource',
+              url: resource.url
+            }))
+          : [],
+        resource: typeof raw.resource === 'string'
+          ? raw.resource
+          : (raw.resource && (raw.resource.url || raw.resource.href)) || '',
+        resourceLabel: raw.resource && typeof raw.resource === 'object'
+          ? (raw.resource.label || raw.resource.name || 'Open resource')
+          : 'Open resource',
+        children,
+        expanded: true
+      };
     }
 
-    function normalize(raw) {
-      if (raw == null) return null;
-      if (typeof raw === 'string' || typeof raw === 'number') return { name:String(raw), children:[], _raw:raw };
-      if (Array.isArray(raw)) {
-        return raw.map(normalize).filter(Boolean);
-      }
-      if (typeof raw === 'object') {
-        const name = textOf(raw.name ?? raw.title ?? raw.label ?? raw.skill ?? raw.id);
-        let children = raw.children ?? raw.nodes ?? raw.items ?? raw.subitems ?? raw.subskills;
-        if (children == null) {
-          const candidates = Object.keys(raw).filter(k => !/^(name|title|label|skill|id|description|desc|drill|link|url|href)$/i.test(k));
-          const vals = candidates.map(k => raw[k]).filter(v => typeof v === 'object' && v !== null);
-          if (vals.length) children = vals;
-        }
-        const arr = Array.isArray(children) ? children : (children && typeof children === 'object' ? Object.entries(children).map(([k,v]) => typeof v === 'object' && v !== null && !Array.isArray(v) ? {name:k,...v} : {name:k, children:Array.isArray(v)?v:[]}) : []);
-        return {name: name || 'Untitled', children: arr.map(normalize).filter(Boolean), description:textOf(raw.description ?? raw.desc), drill:textOf(raw.drill), link:raw.link ?? raw.url ?? raw.href, _raw:raw};
-      }
-      return null;
-    }
+    let idCounter = 0;
+    const roots = Object.entries(source)
+      .filter(([key, value]) => !metaKeys.has(key.toLowerCase()) && value && typeof value === 'object')
+      .map(([name, raw]) => {
+        const node = normalizeNamedNode(name, raw);
+        node.id = 'node-' + (++idCounter);
+        return node;
+      });
 
-    let roots = normalize(source);
-    if (!Array.isArray(roots)) roots = [roots];
-
-    let uid = 0;
-    function prepare(nodes) {
-      nodes.forEach(n => {
-        n.id = 'st-' + (++uid);
-        n.expanded = (n === roots[0] || n.expanded) ? true : n.expanded === true;
-        prepare(n.children);
+    function assignIds(nodes) {
+      nodes.forEach(node => {
+        if (!node.id) node.id = 'node-' + (++idCounter);
+        assignIds(node.children);
       });
     }
-    prepare(roots);
+    assignIds(roots);
+
+    function countNodes(nodes) {
+      return nodes.reduce((total, node) => total + 1 + countNodes(node.children), 0);
+    }
+
+    if (statusText) statusText.textContent = 'FRAMEWORK ACTIVE // ' + countNodes(roots) + ' NODES';
 
     function closeDrawer() {
-      dossier.classList.remove('st-visible');
-      backdrop.classList.remove('st-visible');
-      dossier.setAttribute('aria-hidden','true');
+      dossier.classList.remove('open');
     }
 
     function openDrawer(node) {
-      const link = typeof node.link === 'string' ? node.link : (node.link && (node.link.url || node.link.href));
-      const linkLabel = typeof node.link === 'object' && node.link ? (node.link.label || node.link.name || 'Open resource') : 'Open resource';
-      dossier.innerHTML = `<div class="st-dossier-head"><h2 class="st-dossier-title"></h2><button id="dossier-close" aria-label="Close dossier">×</button></div>
-        <div class="st-dossier-section"><h3>Description</h3><p class="st-description"></p></div>
-        <div class="st-dossier-section"><h3>Drill</h3><p class="st-drill"></p></div>`;
-      dossier.querySelector('.st-dossier-title').textContent = node.name;
-      dossier.querySelector('.st-description').textContent = node.description || 'No description provided.';
-      dossier.querySelector('.st-drill').textContent = node.drill || 'No drill provided.';
-      if (link) {
-        const a = document.createElement('a');
-        a.className = 'st-dossier-link'; a.href = link; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = linkLabel;
-        dossier.appendChild(a);
+      dossierBody.innerHTML = '';
+
+      const meta = document.createElement('div');
+      meta.className = 'dossier-meta';
+      meta.textContent = 'SUBJECT // ' + node.name.toUpperCase();
+      dossierBody.appendChild(meta);
+
+      const title = document.createElement('h2');
+      title.textContent = node.name;
+      dossierBody.appendChild(title);
+
+      if (node.description) {
+        const description = document.createElement('p');
+        description.textContent = node.description;
+        dossierBody.appendChild(description);
       }
-      dossier.querySelector('#dossier-close').addEventListener('click', closeDrawer);
-      dossier.classList.add('st-visible'); backdrop.classList.add('st-visible'); dossier.setAttribute('aria-hidden','false');
+
+      if (node.drill) {
+        const section = document.createElement('div');
+        section.className = 'section';
+        const heading = document.createElement('h3');
+        heading.textContent = 'PRACTICE DRILL';
+        const drill = document.createElement('p');
+        drill.textContent = node.drill;
+        section.appendChild(heading);
+        section.appendChild(drill);
+        dossierBody.appendChild(section);
+      }
+
+      const resources = node.resources && node.resources.length
+        ? node.resources
+        : (node.resource ? [{ name: node.resourceLabel, url: node.resource }] : []);
+
+      if (resources.length) {
+        const section = document.createElement('div');
+        section.className = 'section';
+        const heading = document.createElement('h3');
+        heading.textContent = 'TRAINING ROUTES // ' + resources.length;
+        section.appendChild(heading);
+        resources.forEach(resource => {
+          const link = document.createElement('a');
+          link.className = 'resource';
+          link.href = resource.url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = resource.name;
+          section.appendChild(link);
+        });
+        dossierBody.appendChild(section);
+      }
+
+      dossier.classList.add('open');
     }
 
-    backdrop.addEventListener('click', closeDrawer);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+    closeDossier.addEventListener('click', closeDrawer);
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') closeDrawer();
+    });
 
-    function matchSearch(node, query) {
+    function matches(node, query) {
       if (!query) return true;
-      const own = (node.name + ' ' + node.description + ' ' + node.drill).toLowerCase().includes(query);
-      const childMatch = node.children.some(c => matchSearch(c, query));
-      return own || childMatch;
-    }
-
-    function visibleNodes(nodes, query) {
-      return nodes.filter(n => matchSearch(n, query)).map(n => n);
+      const resourceText = node.resources.map(resource => resource.name + ' ' + resource.url).join(' ');
+      const ownText = [node.name, node.description, node.drill, resourceText].join(' ').toLowerCase();
+      return ownText.includes(query) || node.children.some(child => matches(child, query));
     }
 
     function render() {
-      closeDrawer();
-      canvas.innerHTML = '';
+      tree.querySelectorAll('.node, .st-link-svg').forEach(element => element.remove());
+
       const query = search.value.trim().toLowerCase();
-      const filteredRoots = visibleNodes(roots, query);
-      const edgeByParent = new Map();
+      const visibleRoots = roots.filter(root => matches(root, query));
       const positions = new Map();
       let leafIndex = 0;
 
-      function visibleChildren(n) {
-        const qs = visibleNodes(n.children, query);
-        return query ? qs : (n.expanded ? qs : []);
+      function visibleChildren(node) {
+        const children = query
+          ? node.children.filter(child => matches(child, query))
+          : node.children;
+        return query || node.expanded ? children : [];
       }
 
-      function measure(n) {
-        const ch = visibleChildren(n);
-        if (!ch.length) {
-          positions.set(n.id, { y: leafIndex * 68 + 34, depth:0 });
+      function measure(node, depth) {
+        const children = visibleChildren(node);
+        if (!children.length) {
+          const position = { x: depth, y: leafIndex * 58 + 82 };
+          positions.set(node, position);
           leafIndex++;
-          return positions.get(n.id);
+          return position;
         }
-        const ys = ch.map(c => {
-          const p = measure(c);
-          return p.y;
-        });
-        const y = (ys[0] + ys[ys.length - 1]) / 2;
-        positions.set(n.id, { y, depth:0 });
-        ch.forEach(c => edgeByParent.set(c.id, n.id));
-        return positions.get(n.id);
+
+        const childPositions = children.map(child => measure(child, depth + 1));
+        const position = {
+          x: depth,
+          y: (childPositions[0].y + childPositions[childPositions.length - 1].y) / 2
+        };
+        positions.set(node, position);
+        return position;
       }
 
-      filteredRoots.forEach(r => measure(r));
+      visibleRoots.forEach(root => measure(root, 0));
 
-      function setDepth(n, depth) {
-        positions.get(n.id).depth = depth;
-        visibleChildren(n).forEach(c => setDepth(c, depth + 1));
-      }
-      filteredRoots.forEach(r => setDepth(r, 0));
+      let maxDepth = 0;
+      positions.forEach(position => {
+        maxDepth = Math.max(maxDepth, position.x);
+      });
 
-      const height = Math.max(canvas.clientHeight || 0, leafIndex * 68 + 70, 500);
-      const maxDepth = Math.max(0, ...Array.from(positions.values(), p => p.depth));
-      const width = Math.max(canvas.clientWidth || 0, (maxDepth + 1) * 220 + 240);
+      const height = Math.max(canvas.clientHeight || 600, leafIndex * 58 + 164);
+      const width = Math.max(canvas.clientWidth || 1100, (maxDepth + 1) * 276 + 128);
+      tree.style.width = width + 'px';
+      tree.style.height = height + 'px';
 
-      canvas.style.width = width + 'px';
-      canvas.style.height = height + 'px';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'st-link-svg');
+      svg.setAttribute('width', width);
+      svg.setAttribute('height', height);
+      svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+      svg.style.position = 'absolute';
+      svg.style.left = '0';
+      svg.style.top = '0';
+      svg.style.overflow = 'visible';
+      svg.style.pointerEvents = 'none';
+      tree.appendChild(svg);
 
-      const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
-      svg.setAttribute('class','st-links'); svg.setAttribute('width',width); svg.setAttribute('height',height);
-      svg.setAttribute('viewBox','0 0 '+width+' '+height);
-      canvas.appendChild(svg);
+      function paint(node) {
+        const position = positions.get(node);
+        if (!position) return;
 
-      function paint(n) {
-        const p = positions.get(n.id);
-        const x = 24 + p.depth * 220;
-        const y = p.y;
-        const node = document.createElement('div');
-        const hasChildren = visibleChildren(n).length > 0;
-        node.className = 'st-node' + (n.expanded && !query ? ' st-open' : '') + (!n.children.length ? ' st-leaf' : '');
-        node.style.left = x + 'px'; node.style.top = (y - 22) + 'px';
-        node.setAttribute('role','button'); node.setAttribute('tabindex','0');
-        if (hasChildren || n.children.length) {
-          const chevron = document.createElement('span'); chevron.className = 'st-chevron'; chevron.textContent = '›'; node.appendChild(chevron);
+        const x = 64 + position.x * 276;
+        const y = position.y;
+        const element = document.createElement('div');
+        const isLeaf = node.children.length === 0;
+        const isOpen = query ? true : node.expanded;
+        element.className = 'node' + (isOpen ? ' open' : '') + (isLeaf ? ' leaf' : '') + ' depth-' + position.x;
+
+        if (query) {
+          const resourceText = node.resources.map(resource => resource.name + ' ' + resource.url).join(' ');
+          const ownText = [node.name, node.description, node.drill, resourceText].join(' ').toLowerCase();
+          if (ownText.includes(query)) element.classList.add('search-match');
         }
-        const label = document.createElement('span'); label.className = 'st-label'; label.textContent = n.name; node.appendChild(label);
+
+        element.style.left = x + 'px';
+        element.style.top = (y - 22) + 'px';
+        element.style.position = 'absolute';
+        element.setAttribute('role', 'button');
+        element.setAttribute('tabindex', '0');
+
+        if (!isLeaf) {
+          const toggle = document.createElement('span');
+          toggle.className = 'toggle';
+          toggle.textContent = isOpen ? '−' : '+';
+          element.appendChild(toggle);
+        }
+
+        const label = document.createElement('span');
+        label.className = 'node-label';
+        label.textContent = node.name;
+        element.appendChild(label);
 
         const activate = () => {
-          if (n.children.length) {
-            n.expanded = !n.expanded;
+          if (node.children.length) {
+            node.expanded = !node.expanded;
             render();
-          } else openDrawer(n);
+          } else {
+            openDrawer(node);
+          }
         };
-        node.addEventListener('click', activate);
-        node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); }});
-        canvas.appendChild(node);
 
-        visibleChildren(n).forEach(c => {
-          const cp = positions.get(c.id);
-          const cx = 24 + cp.depth * 220;
-          const cy = cp.y;
-          const path = document.createElementNS('http://www.w3.org/2000/svg','path');
-          const x1 = x + 150, y1 = y, x2 = cx, y2 = cy;
-          const mx = x1 + (x2 - x1) * 0.5;
-          path.setAttribute('d',`M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`);
-          path.setAttribute('class','st-link');
+        element.addEventListener('click', activate);
+        element.addEventListener('keydown', event => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            activate();
+          }
+        });
+
+        tree.appendChild(element);
+
+        visibleChildren(node).forEach(child => {
+          const childPosition = positions.get(child);
+          if (!childPosition) return;
+
+          const childX = 64 + childPosition.x * 276;
+          const childY = childPosition.y;
+          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          const startX = x + 190;
+          const endX = childX;
+          const middleX = startX + (endX - startX) / 2;
+
+          path.setAttribute('d', `M ${startX} ${y} C ${middleX} ${y}, ${middleX} ${childY}, ${endX} ${childY}`);
+          path.setAttribute('fill', 'none');
+          path.setAttribute('stroke', '#3a424a');
+          path.setAttribute('stroke-width', '1');
           svg.appendChild(path);
-          paint(c);
+          paint(child);
         });
       }
 
-      filteredRoots.forEach(paint);
+      visibleRoots.forEach(paint);
+      emptyState.style.display = visibleRoots.length ? 'none' : 'block';
     }
 
-    let timer;
+    let searchTimer;
     search.addEventListener('input', () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        const q = search.value.trim().toLowerCase();
-        if (q) {
-          function expandMatches(nodes) {
-            nodes.forEach(n => {
-              if (matchSearch(n, q)) n.expanded = true;
-              expandMatches(n.children);
-            });
-          }
-          expandMatches(roots);
-        }
-        render();
-      }, 80);
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(render, 80);
     });
 
     render();
